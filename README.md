@@ -15,8 +15,8 @@
 | **Sifat aplikasi** | Edukatif non-klinis, 100% *client-side*, tanpa pelacakan (*zero-tracking*) |
 | **Bahasa antarmuka** | Dwibahasa Indonesia (`ID`) dan Inggris (`EN`) secara *in-memory* |
 | **Lisensi** | MIT License (`Copyright (c) 2026 Yakob Yenbiser Marindal`) |
-| **Repositori GitHub** | `https://github.com/yakobmarindal/toolkit-regulasi-diri` |
-| **URL publik Netlify** | `[URL NETLIFY DIISI SETELAH DEPLOYMENT]` *(Menunggu publikasi)* |
+| **Repositori GitHub** | [https://github.com/yakobmarindal/toolkit-regulasi-diri](https://github.com/yakobmarindal/toolkit-regulasi-diri) |
+| **URL publik Netlify** | [https://toolkit-regulasi-diri.netlify.app](https://toolkit-regulasi-diri.netlify.app) *(Live / Telah dipublikasikan)* |
 
 ### Tujuan Praktis & Konteks Penggunaan
 
@@ -243,9 +243,9 @@ npm install
 
 ## Repositori & Status Deployment
 
-- **Repositori GitHub target:** `https://github.com/yakobmarindal/toolkit-regulasi-diri` *(pada lingkungan lokal saat ini remote Git belum dikonfigurasi dan riwayat commit belum di-push).*
-- **Status deployment:** Menunggu publikasi.
-- **URL publik Netlify:** `[URL NETLIFY DIISI SETELAH DEPLOYMENT]`
+- **Repositori GitHub:** [https://github.com/yakobmarindal/toolkit-regulasi-diri](https://github.com/yakobmarindal/toolkit-regulasi-diri)
+- **Status deployment:** Live / Telah dipublikasikan.
+- **URL aplikasi:** [https://toolkit-regulasi-diri.netlify.app](https://toolkit-regulasi-diri.netlify.app)
 
 ---
 
