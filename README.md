@@ -79,6 +79,7 @@ Diimplementasikan melalui `src/components/SessionSheetView.js` dan `src/logic/se
 
 - **Panel Referensi & Etika (`src/components/ReferencesView.js`):** Menyajikan batas penggunaan non-klinis serta 11 sumber pustaka APA 7th Edition dengan penyaringan per modul dan tautan DOI pasif.
 - **Header & Pengalih Bahasa (`src/components/SiteChrome.js`):** Navigasi 4 tab ARIA (`PMR & Ritme Napas`, `Stop & Swap`, `Lembar Sesi`, `Referensi & Etika`) dan pengalih bahasa `ID | EN` yang menyinkronkan `document.documentElement.lang` tanpa menghapus ketikan atau progres sesi pengguna.
+- **Berbagi Undangan Dwibahasa (`src/components/SiteChrome.js` & `src/logic/shareToolkit.js`):** Tombol `Bagikan`/`Share` (`aria-expanded`, `aria-controls`) di samping pengalih `ID | EN` membuka panel pratinjau `readonly` berisi pesan undangan statis ID/EN beserta URL kanonis (`https://toolkit-regulasi-diri.netlify.app`). Mendukung penyalinan melalui Clipboard API dengan fallback `<textarea>` sementara yang aman, Web Share API opsional (*Bagikan via Aplikasi* / *Share via Device*) dengan penanganan `AbortError` secara senyap, isolasi penuh dari data `sessionSheet` (catatan sesi pribadi tidak pernah ikut dibagikan), nol widget/skrip eksternal, serta tersembunyi sepenuhnya pada `@media print`.
 - **`CreatorSignature` (`src/components/CreatorSignature.js`):** Ditempatkan di footer global (tersembunyi saat cetak A4), memuat monogram inline SVG `YM` (`24×24 px`), atribusi dwibahasa (*Dikembangkan oleh Yakob Yenbiser Marindal* / *Developed by Yakob Yenbiser Marindal*), keterangan `© 2026 · MIT License`, dan tautan pasif `https://github.com/yakobmarindal`.
 
 ---
@@ -138,11 +139,12 @@ toolkit-regulasi-diri/
     │   ├── en.js
     │   ├── i18n.js
     │   └── id.js
-    ├── logic/                        # Mesin state murni, controller, audio, & unit test
+    ├── logic/                        # Mesin state murni, controller, audio, share, & unit test
     │   ├── appController.js
     │   ├── audioEngine.js
     │   ├── pmrEngine.js
     │   ├── sessionSheet.js
+    │   ├── shareToolkit.js
     │   ├── stopSwap.js
     │   └── *.test.js
     ├── styles/
@@ -177,7 +179,7 @@ toolkit-regulasi-diri/
 
 - **Konfigurasi halaman:** `@page { size: A4 portrait; margin: 12mm 14mm; }` pada `src/styles/main.css`.
 - **Konten cetak:** Merender `#print-sheet-container` dari `buildPrintSummary()` dan `selectRelevantPrintReferences()` dalam Bahasa Indonesia maupun Bahasa Inggris, mencakup disclaimer etis non-klinis, seluruh bidang tiga fase (*Forethought*, *Performance*, *Self-Reflection*), teknik dan kartu terpilih, serta daftar referensi APA 7 terkait.
-- **Elemen layar yang disembunyikan:** `.skip-link`, `.site-header`, `.main-content`, `.site-footer`, `.creator-signature`, serta seluruh kontrol layar tidak ikut dicetak.
+- **Elemen layar yang disembunyikan:** `.skip-link`, `.site-header`, `.share-toggle-btn`, `.share-panel`, `.main-content`, `.site-footer`, `.creator-signature`, serta seluruh kontrol layar tidak ikut dicetak.
 - **Batas hasil uji:** Pada verifikasi Chrome Headless di Fase 3 terhadap 4 skenario (`ID kosong`, `EN kosong`, `ID terisi` dengan contoh isian lengkap pada 10 kolom + teknik kombinasi + 2 kartu, dan `EN terisi`), seluruh skenario tercetak **1 halaman A4 portrait** tanpa potongan teks; isian ekstrem mendekati batas `1000` karakter per kolom di banyak kolom sekaligus ditargetkan tetap muat pada **1–2 halaman A4**.
 
 ---
@@ -188,30 +190,31 @@ toolkit-regulasi-diri/
 
 | Pemeriksaan | Perintah | Hasil Aktual | Exit Code |
 | :--- | :--- | :--- | :---: |
-| **Unit Test & Audit Privasi** | `node --test` | **83/83 lulus** (`8` suites, `0` gagal, `0` skipped, `0` todo) | `0` |
-| **Production Build Vite** | `npm run build` | Berhasil (`vite v8.4.2`, **21 modules transformed**, `0` warning, `0` error) | `0` |
+| **Unit Test & Audit Privasi** | `node --test` | **97/97 lulus** (`9` suites, `0` gagal, `0` skipped, `0` todo) | `0` |
+| **Production Build Vite** | `npm run build` | Berhasil (`vite v8.4.2`, **22 modules transformed**, `0` warning, `0` error) | `0` |
 
-Ringkasan 8 suite pengujian pada `node --test`:
+Ringkasan 9 suite pengujian pada `node --test`:
 - `audioEngine.test.js` (`10/10`): default mati, lazy `AudioContext`, sintesis lokal, cleanup, fallback Node.js, error handling.
 - `i18n.test.js` (`10/10`): paritas leaf key `id.js`/`en.js`, fallback ke `id`, `CreatorSignature`, preservasi state lintas bahasa.
 - `pmrEngine.test.js` (`15/15`): 6 kelompok otot, ritme napas, batas `tick`, `nextStep` vs `skipStep`, `switchMode`, determinisme.
-- `privacy.test.js` (`10/10`): audit seluruh berkas produksi bebas storage persisten, network API, analytics, aset eksternal otomatis, dan sink `innerHTML`.
+- `privacy.test.js` (`11/11`): audit seluruh berkas produksi bebas storage persisten, network API, analytics, widget share eksternal, aset eksternal otomatis, dan sink `innerHTML`, serta isolasi fitur Share.
 - `references.test.js` (`7/7`): keutuhan 11 referensi APA 7, DOI dari indeks, pemetaan 3 modul, dan format sitasi.
 - `sessionSheet.test.js` (`10/10`): state 3 fase non-diagnostik, validasi input, preservasi bahasa, `buildPrintSummary()`.
+- `shareToolkit.test.js` (`9/9`): payload ID/EN terbekukan (`Object.freeze`), fallback bahasa, isolasi data sesi, Clipboard API + fallback `<textarea>`, Web Share API opsional, dan penanganan `AbortError`.
 - `stopSwap.test.js` (`10/10`): 8 kartu, 4 kategori, siklus 4 tahap, navigasi batas dek, guard etika non-toksik.
-- `ui.test.js` (`11/11`): `appController`, sinkronisasi antarmodul, timer/listener cleanup, `CreatorSignature`, dan kontras WCAG AA CSS.
+- `ui.test.js` (`15/15`): `appController`, sinkronisasi antarmodul, timer/listener cleanup, `CreatorSignature`, kontras WCAG AA CSS, serta integrasi panel Share, aksesibilitas (`aria-expanded`/`aria-controls`/`Escape`/`aria-live`), dan `@media print`.
 
-### 2. Verifikasi Browser Chrome Headless (Fase 3 terhadap `dist/`)
+### 2. Verifikasi Browser Chrome Headless (Fase 3 & Fase 6 terhadap `dist/`)
 
 Diverifikasi menggunakan `Chrome/158.0.8127.108` (headless CDP) terhadap hasil build `dist/` yang disajikan secara lokal di `http://127.0.0.1`:
 - **Error runtime:** `0` console error, `0` uncaught exception, `0` failed network request.
-- **Zero-tracking jaringan:** `3` total request lokal (`127.0.0.1` untuk HTML, CSS, JS) dan **0 request eksternal** (tautan pasif tidak diklik).
+- **Zero-tracking jaringan:** `3` total request lokal (`127.0.0.1` untuk HTML, CSS, JS) dan **0 request eksternal** (tautan pasif tidak diklik; `0` panggilan clipboard/share otomatis saat halaman maupun panel dibuka).
 - **Audio default:** `0` `AudioContext` dibuat saat halaman dibuka; `1` `AudioContext` baru dibuat setelah klik eksplisit tombol Audio Cue.
-- **Preservasi state bahasa (`ID → EN → ID`):** Seluruh 10 kolom formulir, pilihan teknik kombinasi, 2 kartu terpilih, dan fokus keyboard pada tombol bahasa tetap utuh dengan `<html lang>` sinkron.
-- **Responsivitas (`320px`, `375px`, `768px`, `1280px`):** Seluruh 16 kombinasi viewport × panel menghasilkan **0 horizontal overflow** (`scrollWidth === clientWidth`).
-- **Cetak PDF A4:** Empat skenario (`ID kosong`, `EN kosong`, `ID terisi`, `EN terisi`) masing-masing menghasilkan **1 halaman A4 portrait** (`594.96 × 841.92 pt`) tanpa halaman kosong maupun konten terpotong.
+- **Preservasi state bahasa (`ID → EN → ID`):** Seluruh 10 kolom formulir, pilihan teknik kombinasi, 2 kartu terpilih, pratinjau panel Share, dan fokus keyboard tetap utuh dengan `<html lang>` sinkron tanpa kebocoran catatan sesi ke pesan undangan.
+- **Responsivitas (`320px`, `375px`, `768px`, `1280px`):** Seluruh kombinasi viewport × panel (termasuk panel Share tertutup & terbuka) menghasilkan **0 horizontal overflow** (`scrollWidth === clientWidth`) dan **0 overlap header** antara pengalih bahasa dan tombol Share.
+- **Interaksi Share & cetak PDF A4:** Salin clipboard, fallback manual saat penyalinan gagal, dan penutupan panel via `Escape` dengan pemulihan fokus terverifikasi; cetak PDF A4 menghasilkan **1 halaman A4 portrait** (`594.96 × 841.92 pt`) untuk skenario ID & EN (kosong, terisi, maupun saat panel Share terbuka) tanpa halaman kosong maupun elemen Share yang ikut tercetak.
 
-*Keterbatasan pengujian:* Audio belum diuji lewat pengeras suara fisik dan aksesibilitas belum diuji langsung dengan perangkat lunak *screen reader*.
+*Keterbatasan pengujian:* Audio belum diuji lewat pengeras suara fisik, dialog OS Share Sheet fisik ke aplikasi pihak ketiga belum diuji manual (diverifikasi melalui deteksi fitur dan unit test mock), serta aksesibilitas belum diuji langsung dengan perangkat lunak *screen reader* (NVDA/JAWS/VoiceOver).
 
 ---
 
