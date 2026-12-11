@@ -2,32 +2,22 @@
 
 - **Produk:** Toolkit Interaktif Regulasi Diri & Ketenangan Pra-Performa
 - **Pencipta & Lisensi:** Yakob Yenbiser Marindal (`YM`) | MIT License (`Copyright (c) 2026`)
-- **Status Fase 1:** Fondasi, dokumentasi, build, dan uji privasi selesai; **Commit #1 tertunda (blocker identitas Git)**
-- **Teknologi:** Node.js `v26.15.0` | npm `11.21.3` | Vite `8.4.2` | HTML5/CSS3/Vanilla JS ES Modules | `node --test`
+- **Teknologi:** Node.js `v26.15.0` | npm `11.21.3` | Vite `8.4.2` | Vanilla JS ES Modules | `node --test`
+- **Baseline Fase 1 (Selesai):** Cabang `main` | Commit #1 `13a31f7` (`chore: inisialisasi kerangka proyek toolkit-regulasi-diri dan RENCANA`)
 
-## Berkas Utama Fase 1
-- `package.json`, `package-lock.json` (`vite` satu-satunya `devDependency` langsung; 0 `dependencies`)
-- `LICENSE` (teks lengkap MIT License 2026) & `.gitignore`
-- `index.html` (`<meta name="author" content="Yakob Yenbiser Marindal" />`, tanpa aset/CDN eksternal)
-- `src/main.js` & `src/styles/main.css` (kerangka minimal + `@media (prefers-reduced-motion: reduce)`)
-- `src/logic/privacy.test.js` (pengujian zero-tracking kerangka awal)
-- `RENCANA.md` (spesifikasi produk, arsitektur, 3 modul, `CreatorSignature`, cetak A4, referensi APA 7)
-- `STATUS.md` (catatan status operasional aktual)
+## Status Fase 2 — Fondasi Logika, Data, i18n, & Unit Test (Selesai)
+- **Sistem Dwibahasa (`src/i18n/`):** `id.js`, `en.js`, `i18n.js` aktif in-memory; default `id`, fallback deterministik `id`, 100% paritas leaf key, teks `CreatorSignature` lengkap.
+- **Data Referensi (`src/data/references.js`):** 11 referensi APA 7 sesuai `RENCANA.md` (9 DOI terverifikasi indeks daring + 2 buku primer `doi: null`), dipetakan ke Modul 1–3.
+- **Modul 1 (`src/logic/pmrEngine.js`, `audioEngine.js`):** State machine PMR 6 kelompok otot & ritme napas murni/deterministik (parameter desain awal non-klinis); adapter Web Audio API lokal (`enabled: false`, `OscillatorNode` + `GainNode`, dependency injection, aman di Node.js).
+- **Modul 2 (`src/data/stopSwapCards.js`, `src/logic/stopSwap.js`):** 8 kartu awal (4 kategori pra-performa × 2 kartu ID/EN), siklus `Stop → Identify → Swap → Apply`, bebas toxic positivity & klaim klinis.
+- **Modul 3 (`src/logic/sessionSheet.js`):** State in-memory tiga fase Zimmerman (*Forethought*, *Performance*, *Self-Reflection*) terpisah dari bahasa + pembangun ringkasan siap cetak (`buildPrintSummary`) non-diagnostik.
+- **Ruang Lingkup Terjaga:** `src/main.js` tetap kerangka ringan; UI penuh, komponen visual, dan CSS cetak Fase 3 belum dibangun; `package.json` & `package-lock.json` tidak berubah.
 
-## Status Kerangka & Ruang Lingkup
-- Kerangka minimal berjalan client-side tanpa backend, tanpa analytics, dan tanpa aset eksternal.
-- Modul 1 (PMR & napas + Web Audio), Modul 2 (Stop & Swap), Modul 3 (lembar 3 fase + cetak A4), i18n `ID/EN`, dan `CreatorSignature` **belum dibangun** (baru direncanakan di `RENCANA.md`).
+## Hasil Pengujian & Zero-Tracking (Aktual)
+- **Zero-Tracking (`privacy.test.js`):** Seluruh modul produksi (`src/i18n/`, `src/data/`, `src/logic/`, `src/main.js`, `index.html`, `src/styles/main.css`) lulus audit bebas storage persisten, bebas network API/analytics, dan Web Audio lokal aman.
+- **`node --test`:** **71/71 lulus**, 7 suites, 0 gagal, 0 skipped, `exit code 0`.
+- **`npm run build`:** Berhasil (`vite v8.4.2`, 5 modul ditransformasi ke `dist/`, `exit code 0`, 0 error, 0 warning).
 
-## Status Referensi Ilmiah (APA 7)
-- 11 referensi APA 7 disusun pada `RENCANA.md` (9 artikel/bab dengan DOI terverifikasi via indeks ilmiah daring; 2 buku primer tanpa DOI).
-- Tinjauan naskah penuh (*full-text*) dan resolusi HTTP langsung ke `doi.org` belum dilakukan pada Fase 1.
-
-## Hasil Pengujian Aktual
-- `node --test`: **5/5 lulus**, 0 gagal, `exit code 0` (setelah `npm install` dan sebelum/sesudah penyusunan `STATUS.md`).
-- `npm run build`: **berhasil** (`vite v8.4.2`, 5 modul ditransformasi ke `dist/`, `exit code 0`, 0 error, 0 warning).
-
-## Status Git & Blocker
-- Repositori lokal diinisialisasi pada cabang `main` (`git init -b main`); `git push` tidak dijalankan.
-- **Jumlah commit:** `0` (`HEAD` belum ada).
-- **Target Commit #1:** `chore: inisialisasi kerangka proyek toolkit-regulasi-diri dan RENCANA`
-- **Blocker:** `user.name` dan `user.email` Git belum terkonfigurasi pada sistem maupun repo lokal; Commit #1 dihentikan sesuai aturan agar tidak mengarang identitas atau mengubah konfigurasi global.
+## Checkpoint & Status Git
+- **Checkpoint Fase 2:** Fondasi logika dan data siap untuk integrasi UI Fase 3.
+- **Target Commit #2 (Cabang `main`):** `feat: bangun modul logika inti PMR, Stop & Swap, lembar sesi, i18n, dan unit test` (tanpa `git push`).
