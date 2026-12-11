@@ -119,7 +119,7 @@ export function inspectCssZeroTracking(css) {
   return violations;
 }
 
-describe('Fase 1–3 — Audit Privasi, Penyimpanan, Jaringan, XSS, & Zero-Tracking', () => {
+describe('Fase 1–6 — Audit Privasi, Penyimpanan, Jaringan, XSS, Share, & Zero-Tracking', () => {
   it('index.html bebas script, stylesheet, gambar, iframe, font eksternal, CDN, dan pelacak', () => {
     const indexHtml = readFileSync(path.join(PROJECT_ROOT, 'index.html'), 'utf8');
     assert.deepEqual(inspectHtmlZeroTracking(indexHtml), []);
@@ -164,6 +164,7 @@ describe('Fase 1–3 — Audit Privasi, Penyimpanan, Jaringan, XSS, & Zero-Track
       'src/logic/audioEngine.js',
       'src/logic/pmrEngine.js',
       'src/logic/sessionSheet.js',
+      'src/logic/shareToolkit.js',
       'src/logic/stopSwap.js',
       'src/main.js',
     ];
@@ -302,6 +303,57 @@ describe('Fase 1–3 — Audit Privasi, Penyimpanan, Jaringan, XSS, & Zero-Track
     assert.equal(pkg.license, 'MIT');
     assert.equal(pkg.dependencies, undefined);
     assert.deepEqual(Object.keys(pkg.devDependencies || {}), ['vite']);
+  });
+
+  it('fitur Share mematuhi isolasi data sesi, tanpa widget eksternal, dan API hanya aktif via tindakan pengguna', async () => {
+    const shareCode = stripJsComments(readFileSync(path.join(SRC_ROOT, 'logic/shareToolkit.js'), 'utf8'));
+    const chromeCode = stripJsComments(readFileSync(path.join(SRC_ROOT, 'components/SiteChrome.js'), 'utf8'));
+    const mainCode = stripJsComments(readFileSync(path.join(SRC_ROOT, 'main.js'), 'utf8'));
+
+    // shareToolkit.js tidak boleh mengimpor sessionSheet, memakai global browser, atau innerHTML
+    assert.equal(/\bsessionSheet\b/i.test(shareCode), false);
+    assert.equal(/\bnavigator\b/.test(shareCode), false);
+    assert.equal(/\binnerHTML\b/i.test(shareCode), false);
+
+    // Bebas layanan atau widget share pihak ketiga di seluruh berkas produksi
+    for (const filePath of collectProductionJsFiles(SRC_ROOT)) {
+      const relPath = path.relative(PROJECT_ROOT, filePath).replace(/\\/g, '/');
+      const code = stripJsComments(readFileSync(filePath, 'utf8'));
+      assert.equal(
+        /(?:wa\.me|api\.whatsapp\.com|addthis|sharethis|facebook\.com\/sharer|twitter\.com\/intent)/i.test(
+          code,
+        ),
+        false,
+        `${relPath} tidak boleh memuat layanan/widget share pihak ketiga`,
+      );
+      if (relPath !== 'src/main.js') {
+        assert.equal(
+          /\bnavigator\.(?:clipboard|share)\b/.test(code),
+          false,
+          `${relPath} tidak boleh mengakses navigator.clipboard atau navigator.share langsung`,
+        );
+      }
+    }
+
+    assert.equal(/\binnerHTML\b/i.test(chromeCode), false);
+    assert.ok(mainCode.includes('createBrowserShareAdapter'));
+
+    // Memastikan inisialisasi adapter bersifat pasif (nol panggilan saat load/create)
+    let copyCalls = 0;
+    let shareCalls = 0;
+    const { createShareAdapter } = await import('./shareToolkit.js');
+    createShareAdapter({
+      clipboard: {
+        async writeText() {
+          copyCalls += 1;
+        },
+      },
+      shareFn: async () => {
+        shareCalls += 1;
+      },
+    });
+    assert.equal(copyCalls, 0);
+    assert.equal(shareCalls, 0);
   });
 
   it('kebijakan audit membedakan tautan eksternal pasif <a> dari resource eksternal otomatis', () => {

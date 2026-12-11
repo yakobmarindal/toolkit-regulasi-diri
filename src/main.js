@@ -7,6 +7,7 @@ import './styles/main.css';
 
 import { getDictionary, translate } from './i18n/i18n.js';
 import { APP_PANELS, createAppController } from './logic/appController.js';
+import { createShareAdapter } from './logic/shareToolkit.js';
 import { mountPmrView } from './components/PmrView.js';
 import { mountReferencesView } from './components/ReferencesView.js';
 import { mountSessionSheetView } from './components/SessionSheetView.js';
@@ -14,14 +15,38 @@ import { mountSiteFooter, mountSiteHeader } from './components/SiteChrome.js';
 import { mountStopSwapView } from './components/StopSwapView.js';
 
 /**
+ * Membangun adapter berbagi browser secara pasif lewat dependency injection.
+ * Tidak memanggil Clipboard API maupun Web Share API saat inisialisasi.
+ *
+ * @param {Document | null} [doc]
+ * @param {Window | null} [win]
+ */
+export function createBrowserShareAdapter(doc = null, win = null) {
+  const nav = win && win.navigator ? win.navigator : null;
+  const clipboard =
+    nav && nav.clipboard && typeof nav.clipboard.writeText === 'function' ? nav.clipboard : null;
+  const shareFn = nav && typeof nav.share === 'function' ? nav.share.bind(nav) : null;
+
+  return createShareAdapter({
+    clipboard,
+    shareFn,
+    documentObj: doc || null,
+  });
+}
+
+/**
  * Memasang seluruh aplikasi ke DOM dengan pengelolaan lifecycle listener dan timer.
  *
  * @param {Document} [doc=document]
  * @param {Window} [win=window]
- * @param {Parameters<typeof createAppController>[0]} [controllerDeps]
+ * @param {Parameters<typeof createAppController>[0] & { shareAdapter?: ReturnType<typeof createShareAdapter> }} [controllerDeps]
  */
 export function mountApp(doc = document, win = window, controllerDeps = {}) {
   const controller = createAppController(controllerDeps);
+  const shareAdapter =
+    controllerDeps && controllerDeps.shareAdapter
+      ? controllerDeps.shareAdapter
+      : createBrowserShareAdapter(doc, win);
 
   const skipLinkEl = doc.getElementById('skip-link');
   const headerEl = doc.getElementById('site-header');
@@ -52,7 +77,7 @@ export function mountApp(doc = document, win = window, controllerDeps = {}) {
   }
 
   const mountedViews = [
-    mountSiteHeader(headerEl, controller),
+    mountSiteHeader(headerEl, controller, { shareAdapter }),
     mountPmrView(panelElements.get('pmr'), controller),
     mountStopSwapView(panelElements.get('stop-swap'), controller),
     mountSessionSheetView(panelElements.get('session-sheet'), printContainerEl, controller),

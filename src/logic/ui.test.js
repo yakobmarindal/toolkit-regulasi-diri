@@ -15,9 +15,10 @@ import {
   CREATOR_GITHUB_URL,
   renderCreatorSignatureMarkup,
 } from '../components/CreatorSignature.js';
-import { isSafeHttpUrl } from '../components/SiteChrome.js';
+import { isSafeHttpUrl, mountSiteHeader } from '../components/SiteChrome.js';
 import { buildPmrViewModel, formatDurationClock } from '../components/PmrView.js';
 import { buildStopSwapViewModel } from '../components/StopSwapView.js';
+import { buildSharePayload, createShareAdapter } from './shareToolkit.js';
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SRC_ROOT = path.resolve(CURRENT_DIR, '..');
@@ -106,6 +107,134 @@ function contrastRatio(hexA, hexB) {
   const lighter = Math.max(l1, l2);
   const darker = Math.min(l1, l2);
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+function createMockDomHarness() {
+  const docListeners = new Map();
+  let activeElement = null;
+
+  function makeClassList() {
+    const set = new Set();
+    return {
+      add(...names) {
+        for (const n of names) set.add(n);
+      },
+      remove(...names) {
+        for (const n of names) set.delete(n);
+      },
+      toggle(name, force) {
+        if (force === undefined) {
+          if (set.has(name)) {
+            set.delete(name);
+            return false;
+          }
+          set.add(name);
+          return true;
+        }
+        if (force) {
+          set.add(name);
+          return true;
+        }
+        set.delete(name);
+        return false;
+      },
+      contains(name) {
+        return set.has(name);
+      },
+    };
+  }
+
+  function createElement(tag) {
+    const attrs = new Map();
+    const listeners = new Map();
+    const children = [];
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      id: '',
+      type: '',
+      className: '',
+      classList: makeClassList(),
+      dataset: {},
+      textContent: '',
+      value: '',
+      hidden: false,
+      readOnly: false,
+      children,
+      ownerDocument: doc,
+      setAttribute(name, val) {
+        attrs.set(name, String(val));
+      },
+      getAttribute(name) {
+        return attrs.has(name) ? attrs.get(name) : null;
+      },
+      appendChild(child) {
+        children.push(child);
+        return child;
+      },
+      replaceChildren(...nodes) {
+        children.length = 0;
+        children.push(...nodes);
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        if (listeners.has(type)) listeners.get(type).delete(fn);
+      },
+      async click() {
+        const handlers = listeners.get('click') ? [...listeners.get('click')] : [];
+        for (const handler of handlers) {
+          await handler({ type: 'click', currentTarget: el, preventDefault() {} });
+        }
+      },
+      focus() {
+        activeElement = el;
+      },
+      get innerHTML() {
+        return '';
+      },
+      set innerHTML(_v) {
+        throw new Error('innerHTML dilarang pada jalur implementasi Share');
+      },
+    };
+    return el;
+  }
+
+  function findById(node, id) {
+    if (!node) return null;
+    if (node.id === id) return node;
+    for (const child of node.children || []) {
+      const found = findById(child, id);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  const doc = {
+    createElement,
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      if (docListeners.has(type)) docListeners.get(type).delete(fn);
+    },
+    dispatchKeyDown(key) {
+      const handlers = docListeners.get('keydown') ? [...docListeners.get('keydown')] : [];
+      for (const handler of handlers) {
+        handler({ type: 'keydown', key, preventDefault() {} });
+      }
+    },
+    get activeElement() {
+      return activeElement;
+    },
+    getListenerCount(type) {
+      return docListeners.has(type) ? docListeners.get(type).size : 0;
+    },
+  };
+
+  return { doc, findById };
 }
 
 describe('Fase 3 — Integrasi UI, Controller, CreatorSignature, & Aksesibilitas', () => {
@@ -372,5 +501,211 @@ describe('Fase 3 — Integrasi UI, Controller, CreatorSignature, & Aksesibilitas
     assert.ok(contrastRatio(noticeHeading, noticeBg) >= 4.5);
     assert.ok(contrastRatio(selectedText, selectedBg) >= 4.5);
     assert.ok(contrastRatio(borderStrong, surface) >= 3.0);
+  });
+
+  it('SiteChrome menyediakan tombol Share aksesibel, panel disclosure, Tutup, dan Escape tanpa innerHTML', () => {
+    const { doc, findById } = createMockDomHarness();
+    const headerEl = doc.createElement('header');
+    const controller = createAppController();
+    let copyCalls = 0;
+    let shareCalls = 0;
+
+    const shareAdapter = createShareAdapter({
+      clipboard: {
+        async writeText() {
+          copyCalls += 1;
+        },
+      },
+      shareFn: async () => {
+        shareCalls += 1;
+      },
+    });
+
+    const headerView = mountSiteHeader(headerEl, controller, { shareAdapter });
+    const unsub = controller.subscribe((snap) => headerView.update(snap));
+
+    const toggleBtn = findById(headerEl, 'share-toggle-btn');
+    const panel = findById(headerEl, 'share-panel');
+    const closeBtn = findById(headerEl, 'share-close-btn');
+    const preview = findById(headerEl, 'share-preview-textarea');
+    const privacyNote = findById(headerEl, 'share-privacy-note');
+    const feedback = findById(headerEl, 'share-feedback');
+
+    assert.ok(toggleBtn);
+    assert.ok(panel);
+    assert.equal(toggleBtn.textContent, 'Bagikan');
+    assert.equal(toggleBtn.getAttribute('aria-expanded'), 'false');
+    assert.equal(toggleBtn.getAttribute('aria-controls'), 'share-panel');
+    assert.equal(panel.hidden, true);
+    assert.equal(preview.readOnly, true);
+    assert.equal(privacyNote.textContent, 'Catatan sesi pribadi Anda tidak ikut dibagikan.');
+    assert.equal(feedback.getAttribute('aria-live'), 'polite');
+    assert.equal(copyCalls, 0);
+    assert.equal(shareCalls, 0);
+
+    // Klik membuka panel tanpa memicu copy/share otomatis
+    toggleBtn.click();
+    assert.equal(panel.hidden, false);
+    assert.equal(toggleBtn.getAttribute('aria-expanded'), 'true');
+    assert.equal(copyCalls, 0);
+    assert.equal(shareCalls, 0);
+
+    // Klik Tutup menutup panel dan mengembalikan fokus ke pemicu
+    closeBtn.click();
+    assert.equal(panel.hidden, true);
+    assert.equal(toggleBtn.getAttribute('aria-expanded'), 'false');
+    assert.equal(doc.activeElement, toggleBtn);
+
+    // Escape saat panel tertutup tidak menimbulkan efek; saat terbuka menutup & mengembalikan fokus
+    doc.dispatchKeyDown('Escape');
+    assert.equal(panel.hidden, true);
+
+    toggleBtn.click();
+    assert.equal(panel.hidden, false);
+    doc.dispatchKeyDown('Escape');
+    assert.equal(panel.hidden, true);
+    assert.equal(toggleBtn.getAttribute('aria-expanded'), 'false');
+    assert.equal(doc.activeElement, toggleBtn);
+
+    assert.equal(doc.getListenerCount('keydown'), 1);
+    unsub();
+    headerView.destroy();
+    assert.equal(doc.getListenerCount('keydown'), 0);
+  });
+
+  it('panel Share memperbarui label & pratinjau ID <-> EN tanpa menghapus state sesi aplikasi', () => {
+    const { doc, findById } = createMockDomHarness();
+    const headerEl = doc.createElement('header');
+    const controller = createAppController();
+    const shareAdapter = createShareAdapter({ shareFn: async () => {} });
+    const headerView = mountSiteHeader(headerEl, controller, { shareAdapter });
+    const unsub = controller.subscribe((snap) => headerView.update(snap));
+
+    controller.updateSessionForethoughtField('target', 'Catatan pribadi tidak ikut dibagikan');
+    controller.toggleStopSwapCard('speaking-opening-nerves');
+    const sheetBefore = controller.getState().sessionSheet;
+
+    const toggleBtn = findById(headerEl, 'share-toggle-btn');
+    const titleEl = findById(headerEl, 'share-panel-title');
+    const preview = findById(headerEl, 'share-preview-textarea');
+    const privacyNote = findById(headerEl, 'share-privacy-note');
+    const copyBtn = findById(headerEl, 'share-copy-btn');
+    const nativeBtn = findById(headerEl, 'share-native-btn');
+    const closeBtn = findById(headerEl, 'share-close-btn');
+
+    toggleBtn.click();
+    assert.equal(titleEl.textContent, 'Bagikan toolkit ini');
+    assert.equal(copyBtn.textContent, 'Salin Pesan & Tautan');
+    assert.equal(nativeBtn.textContent, 'Bagikan via Aplikasi');
+    assert.equal(closeBtn.textContent, 'Tutup');
+    assert.equal(preview.value, buildSharePayload('id').clipboardText);
+    assert.equal(preview.value.includes('Catatan pribadi tidak ikut dibagikan'), false);
+
+    controller.switchLanguage('en');
+    assert.equal(toggleBtn.textContent, 'Share');
+    assert.equal(titleEl.textContent, 'Share this toolkit');
+    assert.equal(privacyNote.textContent, 'Your private session notes are not included.');
+    assert.equal(copyBtn.textContent, 'Copy Invite & Link');
+    assert.equal(nativeBtn.textContent, 'Share via Device');
+    assert.equal(closeBtn.textContent, 'Close');
+    assert.equal(preview.value, buildSharePayload('en').clipboardText);
+    assert.deepEqual(controller.getState().sessionSheet, sheetBefore);
+
+    unsub();
+    headerView.destroy();
+  });
+
+  it('tombol salin & native share menampilkan umpan balik akurat dan menyembunyikan native share bila tidak didukung', async () => {
+    // 1. Skenario Clipboard sukses + Native Share TIDAK didukung
+    const harnessA = createMockDomHarness();
+    const headerA = harnessA.doc.createElement('header');
+    const controllerA = createAppController();
+    const copiedTexts = [];
+    const adapterSuccessNoNative = createShareAdapter({
+      clipboard: {
+        async writeText(text) {
+          copiedTexts.push(text);
+        },
+      },
+      shareFn: null,
+    });
+    const viewA = mountSiteHeader(headerA, controllerA, { shareAdapter: adapterSuccessNoNative });
+    const unsubA = controllerA.subscribe((snap) => viewA.update(snap));
+
+    assert.equal(harnessA.findById(headerA, 'share-native-btn'), null);
+    harnessA.findById(headerA, 'share-toggle-btn').click();
+    await harnessA.findById(headerA, 'share-copy-btn').click();
+
+    const feedbackA = harnessA.findById(headerA, 'share-feedback');
+    assert.equal(copiedTexts.length, 1);
+    assert.equal(copiedTexts[0], buildSharePayload('id').clipboardText);
+    assert.equal(feedbackA.hidden, false);
+    assert.equal(feedbackA.textContent, 'Tersalin! Siap ditempel ke WhatsApp atau pesan lain.');
+
+    // Ganti bahasa -> umpan balik sukses ikut diterjemahkan ke EN
+    controllerA.switchLanguage('en');
+    assert.equal(
+      feedbackA.textContent,
+      'Copied! Ready to paste into WhatsApp or another messaging app.',
+    );
+    unsubA();
+    viewA.destroy();
+
+    // 2. Skenario Clipboard gagal + Native Share didukung (AbortError tidak menampilkan error)
+    const harnessB = createMockDomHarness();
+    const headerB = harnessB.doc.createElement('header');
+    const controllerB = createAppController();
+    let nativeCalls = 0;
+    const abortErr = new Error('User cancelled');
+    abortErr.name = 'AbortError';
+    const adapterFailCopyAbortShare = createShareAdapter({
+      clipboard: {
+        async writeText() {
+          throw new Error('Clipboard denied');
+        },
+      },
+      documentObj: null,
+      shareFn: async () => {
+        nativeCalls += 1;
+        throw abortErr;
+      },
+    });
+    const viewB = mountSiteHeader(headerB, controllerB, {
+      shareAdapter: adapterFailCopyAbortShare,
+    });
+
+    const nativeBtnB = harnessB.findById(headerB, 'share-native-btn');
+    assert.ok(nativeBtnB);
+    assert.equal(nativeCalls, 0);
+
+    harnessB.findById(headerB, 'share-toggle-btn').click();
+    await harnessB.findById(headerB, 'share-copy-btn').click();
+
+    const feedbackB = harnessB.findById(headerB, 'share-feedback');
+    assert.equal(feedbackB.hidden, false);
+    assert.equal(
+      feedbackB.textContent,
+      'Penyalinan otomatis tidak tersedia. Salin pesan dari kotak pratinjau.',
+    );
+
+    await nativeBtnB.click();
+    assert.equal(nativeCalls, 1);
+    assert.equal(feedbackB.hidden, true);
+    assert.equal(feedbackB.textContent, '');
+    viewB.destroy();
+  });
+
+  it('aturan @media print pada src/styles/main.css menyembunyikan tombol dan panel Share sepenuhnya', () => {
+    const css = readFileSync(path.join(SRC_ROOT, 'styles/main.css'), 'utf8');
+    const printBlockIndex = css.indexOf('@media print');
+    assert.ok(printBlockIndex > -1, '@media print wajib tersedia');
+    const printCss = css.slice(printBlockIndex);
+
+    assert.ok(printCss.includes('.share-toggle-btn'));
+    assert.ok(printCss.includes('.share-panel'));
+    assert.ok(printCss.includes('.share-panel__preview'));
+    assert.ok(printCss.includes('.share-panel__feedback'));
+    assert.ok(printCss.includes('display: none !important'));
+    assert.ok(css.includes('@media (prefers-reduced-motion: reduce)'));
   });
 });

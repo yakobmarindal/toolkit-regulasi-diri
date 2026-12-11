@@ -6,6 +6,7 @@
 
 import { getDictionary, translate } from '../i18n/i18n.js';
 import { APP_PANELS } from '../logic/appController.js';
+import { buildSharePayload, createShareAdapter } from '../logic/shareToolkit.js';
 import { createCreatorSignatureElement } from './CreatorSignature.js';
 
 const PANEL_I18N_KEYS = Object.freeze({
@@ -34,15 +35,28 @@ export function isSafeHttpUrl(url) {
 }
 
 /**
- * Memasang header global dengan pengalih bahasa ID | EN dan 4 tab panel aksesibel.
- * Elemen kontrol dipertahankan in-place agar fokus keyboard tidak hilang saat bahasa berganti.
+ * Memasang header global dengan pengalih bahasa ID | EN, kontrol berbagi dwibahasa,
+ * dan 4 tab panel aksesibel. Elemen kontrol dipertahankan in-place agar fokus keyboard
+ * tidak hilang saat bahasa berganti.
  *
  * @param {HTMLElement} headerEl
  * @param {ReturnType<import('../logic/appController.js').createAppController>} controller
+ * @param {{ shareAdapter?: ReturnType<typeof createShareAdapter> }} [options]
  */
-export function mountSiteHeader(headerEl, controller) {
+export function mountSiteHeader(headerEl, controller, options = {}) {
   const doc = headerEl.ownerDocument;
+  const shareAdapter =
+    options && options.shareAdapter && typeof options.shareAdapter === 'object'
+      ? options.shareAdapter
+      : createShareAdapter();
+  const supportsNativeShare =
+    typeof shareAdapter.canNativeShare === 'function' && shareAdapter.canNativeShare();
+
   headerEl.replaceChildren();
+
+  let isShareOpen = false;
+  let feedbackState = null;
+  let destroyed = false;
 
   const inner = doc.createElement('div');
   inner.className = 'container site-header__inner';
@@ -65,6 +79,10 @@ export function mountSiteHeader(headerEl, controller) {
   brand.appendChild(eyebrowEl);
   brand.appendChild(titleEl);
   brand.appendChild(taglineEl);
+
+  const headerActions = doc.createElement('div');
+  headerActions.className = 'site-header__actions';
+  headerActions.setAttribute('role', 'group');
 
   const langGroup = doc.createElement('div');
   langGroup.className = 'lang-switcher';
@@ -91,8 +109,97 @@ export function mountSiteHeader(headerEl, controller) {
   langGroup.appendChild(divider);
   langGroup.appendChild(enBtn);
 
+  const shareToggleBtn = doc.createElement('button');
+  shareToggleBtn.type = 'button';
+  shareToggleBtn.id = 'share-toggle-btn';
+  shareToggleBtn.className = 'btn btn--secondary btn--sm share-toggle-btn';
+  shareToggleBtn.setAttribute('aria-expanded', 'false');
+  shareToggleBtn.setAttribute('aria-controls', 'share-panel');
+
+  headerActions.appendChild(langGroup);
+  headerActions.appendChild(shareToggleBtn);
+
   topRow.appendChild(brand);
-  topRow.appendChild(langGroup);
+  topRow.appendChild(headerActions);
+
+  const sharePanel = doc.createElement('section');
+  sharePanel.id = 'share-panel';
+  sharePanel.className = 'share-panel';
+  sharePanel.setAttribute('aria-labelledby', 'share-panel-title');
+  sharePanel.hidden = true;
+
+  const sharePanelHeader = doc.createElement('div');
+  sharePanelHeader.className = 'share-panel__header';
+
+  const shareTitleEl = doc.createElement('h2');
+  shareTitleEl.id = 'share-panel-title';
+  shareTitleEl.className = 'share-panel__title';
+
+  const shareCloseBtn = doc.createElement('button');
+  shareCloseBtn.type = 'button';
+  shareCloseBtn.id = 'share-close-btn';
+  shareCloseBtn.className = 'btn btn--ghost btn--sm share-panel__close';
+
+  sharePanelHeader.appendChild(shareTitleEl);
+  sharePanelHeader.appendChild(shareCloseBtn);
+
+  const shareDescEl = doc.createElement('p');
+  shareDescEl.id = 'share-panel-desc';
+  shareDescEl.className = 'share-panel__desc';
+
+  const sharePreviewGroup = doc.createElement('div');
+  sharePreviewGroup.className = 'share-panel__preview-group';
+
+  const sharePreviewLabel = doc.createElement('label');
+  sharePreviewLabel.className = 'share-panel__label';
+  sharePreviewLabel.setAttribute('for', 'share-preview-textarea');
+
+  const sharePreviewTextarea = doc.createElement('textarea');
+  sharePreviewTextarea.id = 'share-preview-textarea';
+  sharePreviewTextarea.className = 'share-panel__preview';
+  sharePreviewTextarea.readOnly = true;
+  sharePreviewTextarea.setAttribute('readonly', '');
+  sharePreviewTextarea.setAttribute('rows', '10');
+
+  sharePreviewGroup.appendChild(sharePreviewLabel);
+  sharePreviewGroup.appendChild(sharePreviewTextarea);
+
+  const sharePrivacyEl = doc.createElement('p');
+  sharePrivacyEl.id = 'share-privacy-note';
+  sharePrivacyEl.className = 'share-panel__privacy';
+
+  const shareActionsRow = doc.createElement('div');
+  shareActionsRow.className = 'share-panel__actions';
+
+  const shareCopyBtn = doc.createElement('button');
+  shareCopyBtn.type = 'button';
+  shareCopyBtn.id = 'share-copy-btn';
+  shareCopyBtn.className = 'btn btn--primary';
+
+  shareActionsRow.appendChild(shareCopyBtn);
+
+  let shareNativeBtn = null;
+  if (supportsNativeShare) {
+    shareNativeBtn = doc.createElement('button');
+    shareNativeBtn.type = 'button';
+    shareNativeBtn.id = 'share-native-btn';
+    shareNativeBtn.className = 'btn btn--accent-outline';
+    shareActionsRow.appendChild(shareNativeBtn);
+  }
+
+  const shareFeedbackEl = doc.createElement('p');
+  shareFeedbackEl.id = 'share-feedback';
+  shareFeedbackEl.className = 'share-panel__feedback';
+  shareFeedbackEl.setAttribute('role', 'status');
+  shareFeedbackEl.setAttribute('aria-live', 'polite');
+  shareFeedbackEl.hidden = true;
+
+  sharePanel.appendChild(sharePanelHeader);
+  sharePanel.appendChild(shareDescEl);
+  sharePanel.appendChild(sharePreviewGroup);
+  sharePanel.appendChild(sharePrivacyEl);
+  sharePanel.appendChild(shareActionsRow);
+  sharePanel.appendChild(shareFeedbackEl);
 
   const navEl = doc.createElement('nav');
   navEl.className = 'site-nav';
@@ -116,8 +223,99 @@ export function mountSiteHeader(headerEl, controller) {
 
   navEl.appendChild(tablistEl);
   inner.appendChild(topRow);
+  inner.appendChild(sharePanel);
   inner.appendChild(navEl);
   headerEl.appendChild(inner);
+
+  function renderShareFeedback(i18nState) {
+    shareFeedbackEl.classList.remove('is-success', 'is-warning');
+    if (!feedbackState) {
+      shareFeedbackEl.textContent = '';
+      shareFeedbackEl.hidden = true;
+      return;
+    }
+
+    if (feedbackState === 'copied') {
+      shareFeedbackEl.textContent = translate(i18nState, 'ui.share.copySuccess');
+      shareFeedbackEl.classList.add('is-success');
+    } else if (feedbackState === 'copy-manual') {
+      shareFeedbackEl.textContent = translate(i18nState, 'ui.share.copyManualFallback');
+      shareFeedbackEl.classList.add('is-warning');
+    } else if (feedbackState === 'shared') {
+      shareFeedbackEl.textContent = translate(i18nState, 'ui.share.nativeShareSuccess');
+      shareFeedbackEl.classList.add('is-success');
+    } else if (feedbackState === 'share-error') {
+      shareFeedbackEl.textContent = translate(i18nState, 'ui.share.nativeShareError');
+      shareFeedbackEl.classList.add('is-warning');
+    }
+    shareFeedbackEl.hidden = false;
+  }
+
+  function syncShareDisclosure() {
+    sharePanel.hidden = !isShareOpen;
+    shareToggleBtn.setAttribute('aria-expanded', isShareOpen ? 'true' : 'false');
+    shareToggleBtn.classList.toggle('is-active', isShareOpen);
+  }
+
+  function closeSharePanel({ restoreFocus = false } = {}) {
+    isShareOpen = false;
+    feedbackState = null;
+    syncShareDisclosure();
+    renderShareFeedback(controller.getState().i18n);
+    if (restoreFocus && typeof shareToggleBtn.focus === 'function') {
+      shareToggleBtn.focus();
+    }
+  }
+
+  function onShareToggleClick() {
+    if (isShareOpen) {
+      closeSharePanel({ restoreFocus: false });
+      return;
+    }
+    isShareOpen = true;
+    feedbackState = null;
+    syncShareDisclosure();
+    update(controller.getState());
+  }
+
+  function onShareCloseClick() {
+    closeSharePanel({ restoreFocus: true });
+  }
+
+  function onDocumentKeyDown(event) {
+    if (isShareOpen && event && event.key === 'Escape') {
+      if (typeof event.preventDefault === 'function') {
+        event.preventDefault();
+      }
+      closeSharePanel({ restoreFocus: true });
+    }
+  }
+
+  async function onShareCopyClick() {
+    const i18nState = controller.getState().i18n;
+    const result = await shareAdapter.copyInvite(i18nState.language);
+    if (destroyed || !isShareOpen) {
+      return;
+    }
+    feedbackState = result && result.status === 'copied' ? 'copied' : 'copy-manual';
+    renderShareFeedback(controller.getState().i18n);
+  }
+
+  async function onShareNativeClick() {
+    const i18nState = controller.getState().i18n;
+    const result = await shareAdapter.nativeShare(i18nState.language);
+    if (destroyed || !isShareOpen) {
+      return;
+    }
+    if (result && result.status === 'shared') {
+      feedbackState = 'shared';
+    } else if (result && result.status === 'cancelled') {
+      feedbackState = null;
+    } else {
+      feedbackState = 'share-error';
+    }
+    renderShareFeedback(controller.getState().i18n);
+  }
 
   function onIdClick() {
     controller.switchLanguage('id');
@@ -167,6 +365,15 @@ export function mountSiteHeader(headerEl, controller) {
 
   idBtn.addEventListener('click', onIdClick);
   enBtn.addEventListener('click', onEnClick);
+  shareToggleBtn.addEventListener('click', onShareToggleClick);
+  shareCloseBtn.addEventListener('click', onShareCloseClick);
+  shareCopyBtn.addEventListener('click', onShareCopyClick);
+  if (shareNativeBtn) {
+    shareNativeBtn.addEventListener('click', onShareNativeClick);
+  }
+  if (typeof doc.addEventListener === 'function') {
+    doc.addEventListener('keydown', onDocumentKeyDown);
+  }
   for (const btn of tabButtons.values()) {
     btn.addEventListener('click', onTabClick);
     btn.addEventListener('keydown', onTabKeyDown);
@@ -175,11 +382,13 @@ export function mountSiteHeader(headerEl, controller) {
   function update(snapshot) {
     const dict = getDictionary(snapshot.i18n);
     const activeLang = snapshot.i18n.language;
+    const sharePayload = buildSharePayload(activeLang);
 
     eyebrowEl.textContent = `${dict.creator.monogram} · ${dict.product.shortName}`;
     titleEl.textContent = dict.product.name;
     taglineEl.textContent = dict.product.tagline;
 
+    headerActions.setAttribute('aria-label', translate(snapshot.i18n, 'ui.share.headerActionsLabel'));
     langGroup.setAttribute('aria-label', translate(snapshot.i18n, 'ui.languageSwitcher.groupLabel'));
     idBtn.setAttribute('aria-pressed', activeLang === 'id' ? 'true' : 'false');
     idBtn.setAttribute('aria-label', translate(snapshot.i18n, 'ui.languageSwitcher.idLabel'));
@@ -188,6 +397,20 @@ export function mountSiteHeader(headerEl, controller) {
     enBtn.setAttribute('aria-pressed', activeLang === 'en' ? 'true' : 'false');
     enBtn.setAttribute('aria-label', translate(snapshot.i18n, 'ui.languageSwitcher.enLabel'));
     enBtn.classList.toggle('is-active', activeLang === 'en');
+
+    shareToggleBtn.textContent = translate(snapshot.i18n, 'ui.share.buttonLabel');
+    shareTitleEl.textContent = translate(snapshot.i18n, 'ui.share.panelTitle');
+    shareCloseBtn.textContent = translate(snapshot.i18n, 'ui.share.closeBtn');
+    shareDescEl.textContent = translate(snapshot.i18n, 'ui.share.panelDescription');
+    sharePreviewLabel.textContent = translate(snapshot.i18n, 'ui.share.previewLabel');
+    sharePreviewTextarea.value = sharePayload.clipboardText;
+    sharePrivacyEl.textContent = translate(snapshot.i18n, 'ui.share.privacyNote');
+    shareCopyBtn.textContent = translate(snapshot.i18n, 'ui.share.copyBtn');
+    if (shareNativeBtn) {
+      shareNativeBtn.textContent = translate(snapshot.i18n, 'ui.share.nativeShareBtn');
+    }
+    syncShareDisclosure();
+    renderShareFeedback(snapshot.i18n);
 
     navEl.setAttribute('aria-label', translate(snapshot.i18n, 'ui.primaryNavLabel'));
     tablistEl.setAttribute('aria-label', translate(snapshot.i18n, 'ui.primaryNavLabel'));
@@ -204,8 +427,18 @@ export function mountSiteHeader(headerEl, controller) {
   update(controller.getState());
 
   function destroy() {
+    destroyed = true;
     idBtn.removeEventListener('click', onIdClick);
     enBtn.removeEventListener('click', onEnClick);
+    shareToggleBtn.removeEventListener('click', onShareToggleClick);
+    shareCloseBtn.removeEventListener('click', onShareCloseClick);
+    shareCopyBtn.removeEventListener('click', onShareCopyClick);
+    if (shareNativeBtn) {
+      shareNativeBtn.removeEventListener('click', onShareNativeClick);
+    }
+    if (typeof doc.removeEventListener === 'function') {
+      doc.removeEventListener('keydown', onDocumentKeyDown);
+    }
     for (const btn of tabButtons.values()) {
       btn.removeEventListener('click', onTabClick);
       btn.removeEventListener('keydown', onTabKeyDown);

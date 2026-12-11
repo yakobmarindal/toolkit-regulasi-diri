@@ -216,6 +216,23 @@ export const id = deepFreeze({
       idLabel: 'Gunakan Bahasa Indonesia',
       enLabel: 'Gunakan Bahasa Inggris',
     },
+    share: {
+      headerActionsLabel: 'Pengaturan bahasa dan berbagi',
+      buttonLabel: 'Bagikan',
+      panelTitle: 'Bagikan toolkit ini',
+      panelDescription:
+        'Bagikan pesan undangan edukatif beserta tautan publik aplikasi kepada rekan atau peserta yang membutuhkan latihan ketenangan pra-performa.',
+      previewLabel: 'Pratinjau pesan undangan',
+      privacyNote: 'Catatan sesi pribadi Anda tidak ikut dibagikan.',
+      copyBtn: 'Salin Pesan & Tautan',
+      copySuccess: 'Tersalin! Siap ditempel ke WhatsApp atau pesan lain.',
+      copyManualFallback: 'Penyalinan otomatis tidak tersedia. Salin pesan dari kotak pratinjau.',
+      nativeShareBtn: 'Bagikan via Aplikasi',
+      nativeShareSuccess: 'Dialog berbagi perangkat berhasil dibuka.',
+      nativeShareError:
+        'Berbagi via aplikasi perangkat tidak dapat diselesaikan. Gunakan tombol salin atau salin manual dari pratinjau.',
+      closeBtn: 'Tutup',
+    },
     externalLinkSrOnly: '(buka di tab baru)',
     privacyFooterNote: '100% client-side · Tanpa pelacakan · Tanpa penyimpanan persisten',
     panels: {

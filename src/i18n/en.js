@@ -216,6 +216,23 @@ export const en = deepFreeze({
       idLabel: 'Switch to Indonesian',
       enLabel: 'Switch to English',
     },
+    share: {
+      headerActionsLabel: 'Language and share controls',
+      buttonLabel: 'Share',
+      panelTitle: 'Share this toolkit',
+      panelDescription:
+        'Share an educational invitation message and public link with colleagues or learners preparing for a performance situation.',
+      previewLabel: 'Invitation message preview',
+      privacyNote: 'Your private session notes are not included.',
+      copyBtn: 'Copy Invite & Link',
+      copySuccess: 'Copied! Ready to paste into WhatsApp or another messaging app.',
+      copyManualFallback: 'Automatic copying is unavailable. Copy the message from the preview.',
+      nativeShareBtn: 'Share via Device',
+      nativeShareSuccess: 'Device share sheet completed.',
+      nativeShareError:
+        'Sharing via device apps could not be completed. Use the copy button or copy manually from the preview.',
+      closeBtn: 'Close',
+    },
     externalLinkSrOnly: '(opens in a new tab)',
     privacyFooterNote: '100% client-side · Zero tracking · No persistent storage',
     panels: {
