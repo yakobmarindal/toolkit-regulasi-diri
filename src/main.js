@@ -1,74 +1,121 @@
+/**
+ * Entry point aplikasi Toolkit Interaktif Regulasi Diri & Ketenangan Pra-Performa.
+ * Menghubungkan koordinator state Fase 2 dengan lima komponen antarmuka Fase 3.
+ */
+
 import './styles/main.css';
 
+import { getDictionary, translate } from './i18n/i18n.js';
+import { APP_PANELS, createAppController } from './logic/appController.js';
+import { mountPmrView } from './components/PmrView.js';
+import { mountReferencesView } from './components/ReferencesView.js';
+import { mountSessionSheetView } from './components/SessionSheetView.js';
+import { mountSiteFooter, mountSiteHeader } from './components/SiteChrome.js';
+import { mountStopSwapView } from './components/StopSwapView.js';
+
 /**
- * Merender kerangka awal minimum Fase 1 untuk verifikasi lingkungan Vite.
- * Tiga modul inti, sistem dwibahasa penuh, dan komponen CreatorSignature
- * baru berada pada tahap perencanaan (lihat RENCANA.md).
+ * Memasang seluruh aplikasi ke DOM dengan pengelolaan lifecycle listener dan timer.
  *
- * @returns {string}
+ * @param {Document} [doc=document]
+ * @param {Window} [win=window]
+ * @param {Parameters<typeof createAppController>[0]} [controllerDeps]
  */
-export function renderFoundationView() {
-  return `
-    <section class="foundation-card" aria-labelledby="foundation-heading">
-      <span class="status-pill">Status: Kerangka Awal Fase 1</span>
-      <h2 id="foundation-heading">Fondasi Proyek Telah Siap Dikembangkan</h2>
-      <p>
-        Proyek ini merupakan kerangka awal minimum untuk Toolkit Interaktif Regulasi Diri &amp;
-        Ketenangan Pra-Performa. Fitur interaktif penuh dari ketiga modul inti dan komponen
-        CreatorSignature belum diimplementasikan pada Fase 1.
-      </p>
-    </section>
+export function mountApp(doc = document, win = window, controllerDeps = {}) {
+  const controller = createAppController(controllerDeps);
 
-    <section class="foundation-card" aria-labelledby="planned-modules-heading">
-      <h2 id="planned-modules-heading">Arsitektur Modul yang Direncanakan</h2>
-      <ul class="module-plan-list">
-        <li class="module-plan-list__item">
-          <div class="module-plan-list__header">
-            <h3 class="module-plan-list__title">Modul 1 — Pemandu Relaksasi Otot Progresif (PMR) &amp; Ritme Napas</h3>
-            <span class="module-plan-list__badge">Direncanakan</span>
-          </div>
-          <p>
-            Panduan bertahap dengan Web Audio API lokal (mati secara default, tanpa audio eksternal)
-            serta dukungan prefers-reduced-motion dan kontrol berhenti/lewati.
-          </p>
-        </li>
-        <li class="module-plan-list__item">
-          <div class="module-plan-list__header">
-            <h3 class="module-plan-list__title">Modul 2 — Dek Kartu Stop &amp; Swap</h3>
-            <span class="module-plan-list__badge">Direncanakan</span>
-          </div>
-          <p>
-            Dek kartu interaktif untuk mengenali pemicu self-talk pra-performa dan menyusun ulang
-            alternatif yang realistis serta berorientasi tindakan.
-          </p>
-        </li>
-        <li class="module-plan-list__item">
-          <div class="module-plan-list__header">
-            <h3 class="module-plan-list__title">Modul 3 — Lembar Sesi Regulasi Diri Tiga Fase</h3>
-            <span class="module-plan-list__badge">Direncanakan</span>
-          </div>
-          <p>
-            Lembar refleksi terstruktur (Forethought, Performance, Self-Reflection) dengan rancangan
-            tata letak cetak PDF A4 1–2 halaman.
-          </p>
-        </li>
-      </ul>
-    </section>
+  const skipLinkEl = doc.getElementById('skip-link');
+  const headerEl = doc.getElementById('site-header');
+  const mainEl = doc.getElementById('main-content');
+  const footerEl = doc.getElementById('site-footer');
+  const printContainerEl = doc.getElementById('print-sheet-container');
 
-    <section class="ethics-notice" aria-labelledby="ethics-heading">
-      <h2 id="ethics-heading">Batas Etika Non-Klinis &amp; Privasi Client-Side</h2>
-      <p>
-        Toolkit ini bersifat edukatif non-klinis. Produk ini bukan alat diagnosis, terapi,
-        psikoterapi, atau pengganti bantuan tenaga profesional. Seluruh pemrosesan dirancang
-        berjalan 100% di peramban tanpa backend, tanpa pelacakan, dan tanpa aset eksternal.
-      </p>
-    </section>
-  `;
+  if (!headerEl || !mainEl || !footerEl) {
+    return Object.freeze({
+      controller,
+      async destroy() {
+        await controller.destroy();
+      },
+    });
+  }
+
+  mainEl.replaceChildren();
+
+  const panelElements = new Map();
+  for (const panelId of APP_PANELS) {
+    const sec = doc.createElement('section');
+    sec.id = `panel-${panelId}`;
+    sec.className = 'app-panel';
+    sec.setAttribute('role', 'tabpanel');
+    sec.setAttribute('aria-labelledby', `tab-${panelId}`);
+    mainEl.appendChild(sec);
+    panelElements.set(panelId, sec);
+  }
+
+  const mountedViews = [
+    mountSiteHeader(headerEl, controller),
+    mountPmrView(panelElements.get('pmr'), controller),
+    mountStopSwapView(panelElements.get('stop-swap'), controller),
+    mountSessionSheetView(panelElements.get('session-sheet'), printContainerEl, controller),
+    mountReferencesView(panelElements.get('references'), controller),
+    mountSiteFooter(footerEl, controller),
+  ];
+
+  function syncDocumentAndPanels(snapshot) {
+    const dict = getDictionary(snapshot.i18n);
+    doc.documentElement.lang = snapshot.i18n.language;
+    doc.title = dict.product.name;
+
+    if (skipLinkEl) {
+      skipLinkEl.textContent = translate(snapshot.i18n, 'ui.skipToMain');
+    }
+
+    for (const [panelId, el] of panelElements.entries()) {
+      el.hidden = snapshot.activePanel !== panelId;
+    }
+  }
+
+  const unsubscribe = controller.subscribe((snapshot) => {
+    syncDocumentAndPanels(snapshot);
+    for (const view of mountedViews) {
+      view.update(snapshot);
+    }
+  });
+
+  syncDocumentAndPanels(controller.getState());
+
+  function onVisibilityChange() {
+    if (doc.visibilityState === 'hidden') {
+      controller.handleVisibilityHidden();
+    }
+  }
+
+  function onBeforeUnload() {
+    controller.destroy();
+  }
+
+  doc.addEventListener('visibilitychange', onVisibilityChange);
+  if (win && typeof win.addEventListener === 'function') {
+    win.addEventListener('beforeunload', onBeforeUnload);
+  }
+
+  async function destroy() {
+    unsubscribe();
+    doc.removeEventListener('visibilitychange', onVisibilityChange);
+    if (win && typeof win.removeEventListener === 'function') {
+      win.removeEventListener('beforeunload', onBeforeUnload);
+    }
+    for (const view of mountedViews) {
+      view.destroy();
+    }
+    await controller.destroy();
+  }
+
+  return Object.freeze({
+    controller,
+    destroy,
+  });
 }
 
-if (typeof document !== 'undefined') {
-  const mainEl = document.getElementById('main-content');
-  if (mainEl) {
-    mainEl.innerHTML = renderFoundationView();
-  }
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  mountApp(document, window);
 }

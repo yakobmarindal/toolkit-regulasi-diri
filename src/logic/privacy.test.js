@@ -41,7 +41,7 @@ function stripJsComments(source) {
 /**
  * Mengaudit markup HTML terhadap kebijakan zero-tracking dan nol resource eksternal otomatis.
  * Tautan pasif <a href="https://..."> sengaja dikecualikan agar tautan profil yang hanya
- * terbuka lewat klik pengguna (mis. CreatorSignature pada fase berikutnya) tetap diizinkan.
+ * terbuka lewat klik pengguna (mis. CreatorSignature & tautan DOI pasif) tetap diizinkan.
  *
  * @param {string} html
  * @returns {string[]} daftar pelanggaran yang terdeteksi
@@ -119,7 +119,7 @@ export function inspectCssZeroTracking(css) {
   return violations;
 }
 
-describe('Fase 1 & Fase 2 — Audit Privasi, Penyimpanan, Jaringan, & Zero-Tracking', () => {
+describe('Fase 1–3 — Audit Privasi, Penyimpanan, Jaringan, XSS, & Zero-Tracking', () => {
   it('index.html bebas script, stylesheet, gambar, iframe, font eksternal, CDN, dan pelacak', () => {
     const indexHtml = readFileSync(path.join(PROJECT_ROOT, 'index.html'), 'utf8');
     assert.deepEqual(inspectHtmlZeroTracking(indexHtml), []);
@@ -143,17 +143,24 @@ describe('Fase 1 & Fase 2 — Audit Privasi, Penyimpanan, Jaringan, & Zero-Track
     assert.deepEqual(inspectCssZeroTracking(mainCss), []);
   });
 
-  it('seluruh berkas produksi pada src/i18n/, src/data/, src/logic/, dan src/main.js diaudit lengkap', () => {
+  it('seluruh berkas produksi Fase 2 & Fase 3 (components, i18n, data, logic, main.js) diaudit lengkap', () => {
     const productionFiles = collectProductionJsFiles(SRC_ROOT).map((filePath) =>
       path.relative(PROJECT_ROOT, filePath).replace(/\\/g, '/'),
     );
 
     const expectedModules = [
+      'src/components/CreatorSignature.js',
+      'src/components/PmrView.js',
+      'src/components/ReferencesView.js',
+      'src/components/SessionSheetView.js',
+      'src/components/SiteChrome.js',
+      'src/components/StopSwapView.js',
+      'src/data/references.js',
+      'src/data/stopSwapCards.js',
       'src/i18n/en.js',
       'src/i18n/i18n.js',
       'src/i18n/id.js',
-      'src/data/references.js',
-      'src/data/stopSwapCards.js',
+      'src/logic/appController.js',
       'src/logic/audioEngine.js',
       'src/logic/pmrEngine.js',
       'src/logic/sessionSheet.js',
@@ -177,7 +184,11 @@ describe('Fase 1 & Fase 2 — Audit Privasi, Penyimpanan, Jaringan, & Zero-Track
       assert.equal(/\bsessionStorage\b/i.test(code), false, `${relPath} memuat sessionStorage`);
       assert.equal(/\bdocument\.cookie\b/i.test(code), false, `${relPath} memuat document.cookie`);
       assert.equal(/\bindexedDB\b/i.test(code), false, `${relPath} memuat indexedDB`);
-      assert.equal(/\bcaches\.(?:open|match|put|add|addAll)\b/i.test(code), false, `${relPath} memuat Cache API`);
+      assert.equal(
+        /\bcaches\.(?:open|match|put|add|addAll)\b/i.test(code),
+        false,
+        `${relPath} memuat Cache API`,
+      );
     }
   });
 
@@ -191,9 +202,14 @@ describe('Fase 1 & Fase 2 — Audit Privasi, Penyimpanan, Jaringan, & Zero-Track
       assert.equal(/\bfetch\s*\(/i.test(code), false, `${relPath} memuat fetch()`);
       assert.equal(/\bXMLHttpRequest\b/i.test(code), false, `${relPath} memuat XMLHttpRequest`);
       assert.equal(/\bsendBeacon\b/i.test(code), false, `${relPath} memuat sendBeacon`);
-      assert.equal(/\b(?:WebSocket|EventSource)\b/i.test(code), false, `${relPath} memuat WebSocket/EventSource`);
       assert.equal(
-        /\bimport\s+[\s\S]*?from\s*["']https?:\/\//i.test(code) || /\bimport\s*\(\s*["']https?:\/\//i.test(code),
+        /\b(?:WebSocket|EventSource)\b/i.test(code),
+        false,
+        `${relPath} memuat WebSocket/EventSource`,
+      );
+      assert.equal(
+        /\bimport\s+[\s\S]*?from\s*["']https?:\/\//i.test(code) ||
+          /\bimport\s*\(\s*["']https?:\/\//i.test(code),
         false,
         `${relPath} mengimpor modul eksternal via URL`,
       );
@@ -204,7 +220,36 @@ describe('Fase 1 & Fase 2 — Audit Privasi, Penyimpanan, Jaringan, & Zero-Track
         false,
         `${relPath} memuat penanda analytics`,
       );
-      assert.deepEqual(inspectHtmlZeroTracking(code), [], `${relPath} memuat markup resource eksternal`);
+      assert.deepEqual(
+        inspectHtmlZeroTracking(code),
+        [],
+        `${relPath} memuat markup resource eksternal`,
+      );
+    }
+  });
+
+  it('seluruh komponen UI dan main.js bebas sink DOM HTML mentah (innerHTML/outerHTML/insertAdjacentHTML/document.write)', () => {
+    const uiFiles = [
+      ...collectProductionJsFiles(path.join(SRC_ROOT, 'components')),
+      path.join(SRC_ROOT, 'main.js'),
+    ];
+
+    for (const filePath of uiFiles) {
+      const relPath = path.relative(PROJECT_ROOT, filePath);
+      const code = stripJsComments(readFileSync(filePath, 'utf8'));
+
+      assert.equal(/\binnerHTML\b/i.test(code), false, `${relPath} tidak boleh memakai innerHTML`);
+      assert.equal(/\bouterHTML\b/i.test(code), false, `${relPath} tidak boleh memakai outerHTML`);
+      assert.equal(
+        /\binsertAdjacentHTML\b/i.test(code),
+        false,
+        `${relPath} tidak boleh memakai insertAdjacentHTML`,
+      );
+      assert.equal(
+        /\bdocument\.write\b/i.test(code),
+        false,
+        `${relPath} tidak boleh memakai document.write`,
+      );
     }
   });
 
@@ -215,7 +260,11 @@ describe('Fase 1 & Fase 2 — Audit Privasi, Penyimpanan, Jaringan, & Zero-Track
       const relPath = path.relative(PROJECT_ROOT, filePath).replace(/\\/g, '/');
       const code = stripJsComments(readFileSync(filePath, 'utf8'));
 
-      assert.equal(/\.(?:mp3|wav|ogg|m4a|aac)\b/i.test(code), false, `${relPath} mereferensikan berkas audio`);
+      assert.equal(
+        /\.(?:mp3|wav|ogg|m4a|aac)\b/i.test(code),
+        false,
+        `${relPath} mereferensikan berkas audio`,
+      );
       assert.equal(/\bnew\s+Audio\s*\(/i.test(code), false, `${relPath} memakai HTMLAudioElement`);
       if (relPath !== 'src/logic/audioEngine.js') {
         assert.equal(
@@ -232,17 +281,20 @@ describe('Fase 1 & Fase 2 — Audit Privasi, Penyimpanan, Jaringan, & Zero-Track
     assert.equal(engine.getStatus().contextCreated, false);
   });
 
-  it('URL teks (DOI pada references.js & GitHub pada i18n) tidak menimbulkan false positive koneksi jaringan', () => {
+  it('URL teks dan tautan pasif (DOI di references.js & GitHub di CreatorSignature) tidak memicu false positive', () => {
     const refsCode = readFileSync(path.join(SRC_ROOT, 'data/references.js'), 'utf8');
     const idCode = readFileSync(path.join(SRC_ROOT, 'i18n/id.js'), 'utf8');
+    const sigCode = readFileSync(path.join(SRC_ROOT, 'components/CreatorSignature.js'), 'utf8');
 
     assert.ok(refsCode.includes('https://doi.org/10.1038/s41598-022-27247-y'));
     assert.ok(idCode.includes('https://github.com/yakobmarindal'));
+    assert.ok(sigCode.includes("rel', 'noopener noreferrer'") || sigCode.includes('rel="noopener noreferrer"'));
     assert.deepEqual(inspectHtmlZeroTracking(refsCode), []);
     assert.deepEqual(inspectHtmlZeroTracking(idCode), []);
+    assert.deepEqual(inspectHtmlZeroTracking(sigCode), []);
   });
 
-  it('package.json mempertahankan Vite sebagai satu-satunya devDependency langsung dan src/main.js tetap ringan', () => {
+  it('package.json mempertahankan Vite sebagai satu-satunya devDependency langsung tanpa dependencies tambahan', () => {
     const pkg = JSON.parse(readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
     assert.equal(pkg.name, 'toolkit-regulasi-diri');
     assert.equal(pkg.private, true);
@@ -250,12 +302,6 @@ describe('Fase 1 & Fase 2 — Audit Privasi, Penyimpanan, Jaringan, & Zero-Track
     assert.equal(pkg.license, 'MIT');
     assert.equal(pkg.dependencies, undefined);
     assert.deepEqual(Object.keys(pkg.devDependencies || {}), ['vite']);
-
-    const mainJs = readFileSync(path.join(SRC_ROOT, 'main.js'), 'utf8');
-    assert.equal(mainJs.includes('pmrEngine'), false);
-    assert.equal(mainJs.includes('audioEngine'), false);
-    assert.equal(mainJs.includes('stopSwap'), false);
-    assert.equal(mainJs.includes('sessionSheet'), false);
   });
 
   it('kebijakan audit membedakan tautan eksternal pasif <a> dari resource eksternal otomatis', () => {
@@ -263,17 +309,25 @@ describe('Fase 1 & Fase 2 — Audit Privasi, Penyimpanan, Jaringan, & Zero-Track
       '<a id="creator-github-link" href="https://github.com/yakobmarindal" target="_blank" rel="noopener noreferrer">GitHub</a>';
     assert.deepEqual(inspectHtmlZeroTracking(passiveAnchor), []);
 
-    assert.ok(inspectHtmlZeroTracking('<script src="https://example.com/tracker.js"></script>').length > 0);
-    assert.ok(inspectHtmlZeroTracking('<img src="https://example.com/pixel.gif" alt="" />').length > 0);
-    assert.ok(inspectHtmlZeroTracking('<iframe src="https://example.com/embed"></iframe>').length > 0);
     assert.ok(
-      inspectHtmlZeroTracking('<link rel="stylesheet" href="https://example.com/style.css" />').length > 0,
+      inspectHtmlZeroTracking('<script src="https://example.com/tracker.js"></script>').length > 0,
     );
     assert.ok(
-      inspectHtmlZeroTracking('<link rel="preconnect" href="https://fonts.googleapis.com" />').length > 0,
+      inspectHtmlZeroTracking('<img src="https://example.com/pixel.gif" alt="" />').length > 0,
+    );
+    assert.ok(inspectHtmlZeroTracking('<iframe src="https://example.com/embed"></iframe>').length > 0);
+    assert.ok(
+      inspectHtmlZeroTracking('<link rel="stylesheet" href="https://example.com/style.css" />')
+        .length > 0,
+    );
+    assert.ok(
+      inspectHtmlZeroTracking('<link rel="preconnect" href="https://fonts.googleapis.com" />')
+        .length > 0,
     );
 
     assert.ok(inspectCssZeroTracking('@import url("https://example.com/font.css");').length > 0);
-    assert.ok(inspectCssZeroTracking('.hero { background: url("https://example.com/bg.png"); }').length > 0);
+    assert.ok(
+      inspectCssZeroTracking('.hero { background: url("https://example.com/bg.png"); }').length > 0,
+    );
   });
 });
