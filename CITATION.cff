@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+type: software
+message: "If you use this software, please cite it using the metadata from this file."
+title: "Toolkit Interaktif Regulasi Diri & Ketenangan Pra-Performa"
+authors:
+  - family-names: "Marindal"
+    given-names: "Yakob Yenbiser"
+    affiliation: "Universitas Pendidikan Muhammadiyah (UNIMUDA) Sorong"
+    orcid: "https://orcid.org/0009-0004-2394-2559"
+version: "1.0.0"
+date-released: "2026-12-12"
+license: "MIT"
+repository-code: "https://github.com/yakobmarindal/toolkit-regulasi-diri"
+url: "https://toolkit-regulasi-diri.netlify.app"
+abstract: "A bilingual (ID/EN), client-side zero-tracking non-clinical pre-performance self-regulation toolkit integrating Progressive Muscle Relaxation (PMR), slow breathing cues via local Web Audio API, Stop & Swap self-talk reframing, and Zimmerman 3-phase A4 session sheets."
+keywords:
+  - "psychology"
+  - "self-regulation"
+  - "progressive-muscle-relaxation"
+  - "zero-tracking"
+  - "open-science"
